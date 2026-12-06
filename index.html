@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#263b32">
+  <meta name="description" content="Your shared personal recipe collection">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <title>Nigel's Recipe Book</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#202820;background:#f5f6f2}
+    *{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}
+    header{width:100%;height:auto;min-height:0;aspect-ratio:1672 / 260;background:#263b32 url("food-montage-banner.png") center center/100% 100% no-repeat;padding:0 18px;display:flex;align-items:center;justify-content:flex-end;position:relative;overflow:hidden}
+    header .top-actions{position:absolute;right:16px;top:12px;z-index:2}
+    .wrap{max-width:1100px;margin:auto;padding:18px}
+    .panel{background:#fff;border:1px solid #e2e7df;border-radius:16px;padding:16px;margin:0 0 16px;box-shadow:0 2px 10px #172b1a0a}
+    .hidden{display:none!important}.muted{color:#68736b}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .row>*{flex:1;min-width:140px}label{display:block;font-size:.88rem;font-weight:650;margin:10px 0 5px}
+    input,select,textarea{width:100%;padding:11px;border:1px solid #cbd4ca;border-radius:10px;background:#fff;color:#202820}
+    textarea{min-height:84px;resize:vertical}.btn{border:0;border-radius:10px;padding:11px 15px;background:#2f6549;color:#fff;font-weight:650;cursor:pointer}
+    .btn.secondary{background:#e8eee8;color:#263b32}.btn.danger{background:#a33c36}.btn:disabled{opacity:.5}
+    .toolbar{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+    .recipe{overflow:hidden;padding:0}.recipe img{width:100%;height:155px;object-fit:cover;background:#e8eee8;display:block}
+    .recipe .body{padding:13px}.recipe h3{margin:0 0 7px;font-size:1.05rem}.tags{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+    .tag{font-size:.75rem;background:#edf2ec;border-radius:99px;padding:4px 8px;color:#36513c}.recipe-actions{display:flex;gap:7px;margin-top:10px}
+    .recipe-actions button{flex:1;padding:8px}.status{font-size:.88rem;margin-top:8px}.status.error{color:#a33c36}.status.ok{color:#27623e}
+    .auth{max-width:440px;margin:24px auto}.auth h2{margin-top:0}.top-actions{display:flex;gap:8px;align-items:center;background:#18251dcc;padding:7px;border-radius:12px}
+    .empty{text-align:center;padding:35px 12px;color:#68736b}.small{font-size:.82rem}.modal-backdrop{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:14px;z-index:5}
+    .modal{background:#fff;border-radius:16px;padding:18px;width:min(680px,100%);max-height:92vh;overflow:auto}.modal h2{margin-top:0}
+    .footer{text-align:center;color:#758077;font-size:.8rem;padding:20px}
+    @media(max-width:650px){header{height:110px;min-height:110px;background-size:auto 100%;background-position:center center;padding:0}header .top-actions{right:8px;top:8px;padding:4px}.auth{margin:18px auto}.toolbar{grid-template-columns:1fr}.wrap{padding:12px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.recipe img{height:120px}.recipe .body{padding:10px}.recipe h3{font-size:.95rem}.recipe-actions{flex-direction:column}.recipe-actions button{width:100%}}
+  </style>
+</head>
+<body>
+<header aria-label="Nigel's Recipe Book banner">
+  <div class="top-actions"><span id="userEmail" class="small"></span><button id="signOut" class="btn secondary hidden">Sign out</button></div>
+</header>
+
+<section id="authView" class="wrap auth hidden">
+  <div class="panel">
+    <h2 id="authTitle">Sign in</h2>
+    <p class="muted">Sign in with your own family account. Nigel, Piyaon and your daughter share one recipe collection, while keeping separate passwords.</p>
+    <form id="authForm">
+      <label for="email">Email address</label><input id="email" type="email" autocomplete="email" required>
+      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" minlength="8" required>
+      <button class="btn" id="authSubmit" type="submit" style="width:100%;margin-top:14px">Sign in</button>
+    </form>
+    <p class="small muted">Family accounts are created by the app administrator. Contact Nigel if you need an account.</p>
+    <div id="authStatus" class="status" role="status"></div>
+  </div>
+</section>
+
+<main id="appView" class="wrap hidden">
+  <section class="panel">
+    <div class="row">
+      <div><h2 style="margin:0">Nigels Family Recipe Book</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
+      <button id="addRecipe" class="btn">＋ Add recipe</button>
+      <button id="importTikTok" class="btn secondary">Import TikTok export</button>
+    </div>
+    <div class="toolbar" style="margin-top:15px">
+      <input id="search" placeholder="Search dishes, ingredients, cuisine…">
+      <select id="categoryFilter"><option value="">All categories</option></select>
+      <select id="proteinFilter"><option value="">All proteins</option><option>Chicken</option><option>Beef</option><option>Pork</option><option>Seafood</option><option>Fish</option><option>Vegetarian</option><option>Other</option></select>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <select id="cuisineFilter"><option value="">All cuisines</option><option>Thai</option><option>Indian</option><option>Italian</option><option>Chinese</option><option>Japanese</option><option>Korean</option><option>Western</option><option>Other</option></select>
+      <select id="mealFilter"><option value="">All meal types</option><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option><option>Dessert</option><option>Side dish</option><option>Bread</option><option>Soup</option></select>
+      <button id="clearFilters" class="btn secondary">Clear filters</button>
+    </div>
+    <div id="appStatus" class="status" role="status"></div>
+  </section>
+  <section id="recipeGrid" class="cards"></section>
+  <div class="footer">Shared family collection · Changes sync for all three family members when connected to the internet.</div>
+</main>
+
+<div id="recipeModal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="row"><h2 id="modalTitle">Add recipe</h2><button id="closeModal" class="btn secondary" style="flex:0 0 auto">Close</button></div>
+    <form id="recipeForm">
+      <input id="recipeId" type="hidden">
+      <label>Dish name *</label><input id="title" required placeholder="e.g. Thai chicken soup">
+      <div class="row">
+        <div><label>Category</label><input id="category" list="categories" placeholder="Soup, dessert, bread…"><datalist id="categories"><option>Soup</option><option>Main course</option><option>Dessert</option><option>Bread</option><option>Salad</option><option>Snack</option><option>Side dish</option></datalist></div>
+        <div><label>Protein</label><select id="protein"><option value="">Choose…</option><option>Chicken</option><option>Beef</option><option>Pork</option><option>Seafood</option><option>Fish</option><option>Vegetarian</option><option>Other</option></select></div>
+      </div>
+      <div class="row">
+        <div><label>Cuisine</label><input id="cuisine" list="cuisines" placeholder="Thai, Indian, Italian…"><datalist id="cuisines"><option>Thai</option><option>Indian</option><option>Italian</option><option>Chinese</option><option>Japanese</option><option>Korean</option><option>Western</option><option>Other</option></datalist></div>
+        <div><label>Meal type</label><select id="mealType"><option value="">Choose…</option><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option><option>Dessert</option><option>Side dish</option><option>Bread</option><option>Soup</option></select></div>
+      </div>
+      <label>Dish photo URL</label><input id="imageUrl" type="url" placeholder="https://…">
+      <label>TikTok video link</label><input id="tiktokUrl" type="url" placeholder="https://www.tiktok.com/…">
+      <label>Ingredients</label><textarea id="ingredients" placeholder="One ingredient per line"></textarea>
+      <label>Cooking instructions</label><textarea id="instructions" placeholder="Add the steps here"></textarea>
+      <button class="btn" type="submit" style="width:100%;margin-top:14px">Save recipe</button>
+      <div id="formStatus" class="status"></div>
+    </form>
+  </div>
+</div>
+
+<input id="jsonFile" type="file" accept="application/json,.json" class="hidden">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cfg = window.RECIPE_APP_CONFIG || {};
+  const configured = cfg.supabaseUrl && cfg.supabaseAnonKey &&
+    !cfg.supabaseUrl.includes("YOUR_") && !cfg.supabaseAnonKey.includes("YOUR_");
+  let supabase = null, session = null, recipes = [];
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const setStatus = (id, msg, type="") => { $(id).textContent = msg; $(id).className = "status " + type; };
+  const show = (id, yes=true) => $(id).classList.toggle("hidden", !yes);
+
+  function showAuth() {
+    show("authView", true); show("appView", false); show("signOut", false);
+    $("userEmail").textContent = "";
+    if (!configured) setStatus("authStatus", "The app still needs its secure cloud connection configured. Follow SETUP.md first.", "error");
+  }
+  async function activateFamilySession(nextSession) {
+    if (!nextSession) { session = null; showAuth(); return; }
+    session = nextSession;
+    const { data: membership, error } = await supabase
+      .from("family_members")
+      .select("family_id")
+      .eq("user_id", session.user.id)
+      .limit(1)
+      .maybeSingle();
+    if (error || !membership) {
+      await supabase.auth.signOut();
+      session = null;
+      showAuth();
+      setStatus("authStatus", error ? "Could not verify family access: " + error.message : "This account is not part of Nigels Family Recipe Book. Please contact Nigel.", "error");
+      return;
+    }
+    showApp();
+  }
+  function showApp() {
+    show("authView", false); show("appView", true); show("signOut", true);
+    $("userEmail").textContent = session?.user?.email || "";
+    loadRecipes();
+  }
+  async function loadRecipes() {
+    setStatus("appStatus", "Loading your shared collection…");
+    const {data,error} = await supabase.from("recipes").select("*").order("created_at",{ascending:false});
+    if (error) { setStatus("appStatus", error.message, "error"); return; }
+    recipes = data || []; refreshFilters(); render();
+    setStatus("appStatus", "Your collection is up to date.", "ok");
+  }
+  function refreshFilters() {
+    const current = $("categoryFilter").value;
+    const cats = [...new Set(recipes.map(r=>r.category).filter(Boolean))].sort();
+    $("categoryFilter").innerHTML = '<option value="">All categories</option>' + cats.map(c=>`<option>${esc(c)}</option>`).join("");
+    $("categoryFilter").value = current;
+  }
+  function formatList(value) {
+    if (Array.isArray(value)) return value.join("\n");
+    if (value == null) return "";
+    return String(value);
+  }
+  function render() {
+    const q = $("search").value.toLowerCase().trim(), cat=$("categoryFilter").value, prot=$("proteinFilter").value, cui=$("cuisineFilter").value, meal=$("mealFilter").value;
+    const filtered = recipes.filter(r => {
+      const hay=[r.title,r.category,r.protein,r.cuisine,r.meal_type,formatList(r.ingredients),formatList(r.instructions)].join(" ").toLowerCase();
+      return (!q || hay.includes(q)) && (!cat || r.category===cat) && (!prot || r.protein===prot) && (!cui || r.cuisine===cui) && (!meal || r.meal_type===meal);
+    });
+    $("countLabel").textContent = `${filtered.length} of ${recipes.length} recipes`;
+    $("recipeGrid").innerHTML = filtered.length ? filtered.map(r=>`
+      <article class="panel recipe">
+        ${r.image_url ? `<img src="${esc(r.image_url)}" alt="${esc(r.title)}" loading="lazy" onerror="this.style.display='none'">` : `<div style="height:125px;background:#e8eee8;display:grid;place-items:center;font-size:2.5rem">🍲</div>`}
+        <div class="body"><h3>${esc(r.title)}</h3>
+          <div class="tags">${[r.category,r.protein,r.cuisine,r.meal_type].filter(Boolean).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
+          <div class="recipe-actions"><button class="btn secondary" data-edit="${r.id}">Edit</button>${r.tiktok_url?`<button class="btn secondary" data-open="${esc(r.tiktok_url)}">TikTok</button>`:""}</div>
+        </div>
+      </article>`).join("") : `<div class="panel empty" style="grid-column:1/-1">${recipes.length ? "No recipes match those filters." : "Your recipe collection is empty. Import your TikTok export or add your first recipe."}</div>`;
+    $("recipeGrid").querySelectorAll("[data-edit]").forEach(b=>b.addEventListener("click",()=>editRecipe(b.dataset.edit)));
+    $("recipeGrid").querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>window.open(b.dataset.open,"_blank","noopener")));
+  }
+  function openModal(r=null) {
+    $("recipeForm").reset(); $("recipeId").value=r?.id||"";
+    $("modalTitle").textContent=r?"Edit recipe":"Add recipe";
+    ["title","category","protein","cuisine","mealType","imageUrl","tiktokUrl","ingredients","instructions"].forEach((id,i)=>{
+      const key=["title","category","protein","cuisine","meal_type","image_url","tiktok_url","ingredients","instructions"][i];
+      $(id).value=(id === "ingredients" || id === "instructions") ? formatList(r?.[key]) : (r?.[key]||"");
+    });
+    setStatus("formStatus",""); show("recipeModal",true);
+  }
+  function editRecipe(id) { const r=recipes.find(x=>x.id===id); if(r) openModal(r); }
+  async function saveRecipe(e) {
+    e.preventDefault(); const id=$("recipeId").value;
+    const row={title:$("title").value.trim(),category:$("category").value.trim(),protein:$("protein").value,cuisine:$("cuisine").value.trim(),meal_type:$("mealType").value,image_url:$("imageUrl").value.trim(),tiktok_url:$("tiktokUrl").value.trim(),ingredients:$("ingredients").value.split("\n").map(x=>x.trim()).filter(Boolean),instructions:$("instructions").value.split("\n").map(x=>x.trim()).filter(Boolean)};
+    if(!row.title) return;
+    setStatus("formStatus","Saving…");
+    const result=id ? await supabase.from("recipes").update(row).eq("id",id).select().single() : await supabase.from("recipes").insert(row).select().single();
+    if(result.error){setStatus("formStatus",result.error.message,"error");return;}
+    show("recipeModal",false); await loadRecipes();
+  }
+  async function importTikTok(file) {
+    setStatus("appStatus","Reading TikTok export…");
+    try {
+      const data=JSON.parse(await file.text());
+      const list=data?.["Likes and Favorites"]?.["Favorite Videos"]?.FavoriteVideoList;
+      if(!Array.isArray(list)) throw new Error("I couldn't find Likes and Favorites → Favorite Videos → FavoriteVideoList in this JSON file.");
+      const rows=list.filter(x=>x?.Link).map(x=>({title:"TikTok video — add recipe details",tiktok_url:x.Link,saved_at:null,category:"Unsorted"}));
+      let added=0;
+      for(let i=0;i<rows.length;i+=100) {
+        const {data:out,error}=await supabase.from("recipes").upsert(rows.slice(i,i+100),{onConflict:"user_id,tiktok_url",ignoreDuplicates:true}).select("id");
+        if(error) throw error; added += out?.length || 0;
+      }
+      await loadRecipes();
+      setStatus("appStatus",`Import checked ${rows.length} saved video links. ${added} new links were added; existing links were left alone. The imported entries need recipe names/photos and categorising.`, "ok");
+    } catch(err) { setStatus("appStatus","Import failed: "+err.message,"error"); }
+    $("jsonFile").value="";
+  }
+
+  $("authForm").onsubmit=async e=>{
+    e.preventDefault(); if(!configured){setStatus("authStatus","Cloud connection not configured. Please check config.js.","error");return;}
+    const email=$("email").value.trim(),password=$("password").value;
+    setStatus("authStatus","Signing in…");
+    const res=await supabase.auth.signInWithPassword({email,password});
+    if(res.error){setStatus("authStatus",res.error.message,"error");return;}
+    await activateFamilySession(res.data.session);
+  };
+  $("signOut").onclick=async()=>{await supabase.auth.signOut();session=null;showAuth();};
+  $("addRecipe").onclick=()=>openModal(); $("closeModal").onclick=()=>show("recipeModal",false);
+  $("recipeModal").addEventListener("click",e=>{if(e.target===$("recipeModal"))show("recipeModal",false);});
+  $("recipeForm").onsubmit=saveRecipe;
+  $("importTikTok").onclick=()=>$("jsonFile").click();
+  $("jsonFile").onchange=e=>{if(e.target.files[0])importTikTok(e.target.files[0]);};
+  ["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",render));
+  $("clearFilters").onclick=()=>{["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).value="");render();};
+
+  if("serviceWorker" in navigator) window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>reg.update()).catch(()=>{}));
+  if(!configured){showAuth();}
+  else {
+    supabase=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+    supabase.auth.getSession().then(({data})=>activateFamilySession(data.session));
+    supabase.auth.onAuthStateChange((_event, s)=>{
+      // Defer the membership lookup until after the auth callback returns.
+      Promise.resolve().then(()=>activateFamilySession(s));
+    });
+  }
+})();
+</script>
+</body>
+</html>
