@@ -45,13 +45,13 @@
 <section id="authView" class="wrap auth hidden">
   <div class="panel">
     <h2 id="authTitle">Sign in</h2>
-    <p class="muted">Use the same account on your Android and iPhone.</p>
+    <p class="muted">Sign in with your own family account. Nigel, Piyaon and your daughter share one recipe collection, while keeping separate passwords.</p>
     <form id="authForm">
       <label for="email">Email address</label><input id="email" type="email" autocomplete="email" required>
       <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" minlength="8" required>
       <button class="btn" id="authSubmit" type="submit" style="width:100%;margin-top:14px">Sign in</button>
     </form>
-    <p class="small"><button id="toggleAuth" class="btn secondary">Create a new account</button></p>
+    <p class="small muted">Family accounts are created by the app administrator. Contact Nigel if you need an account.</p>
     <div id="authStatus" class="status" role="status"></div>
   </div>
 </section>
@@ -59,7 +59,7 @@
 <main id="appView" class="wrap hidden">
   <section class="panel">
     <div class="row">
-      <div><h2 style="margin:0">Your collection</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
+      <div><h2 style="margin:0">Nigels Family Recipe Book</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
       <button id="addRecipe" class="btn">＋ Add recipe</button>
       <button id="importTikTok" class="btn secondary">Import TikTok export</button>
     </div>
@@ -76,7 +76,7 @@
     <div id="appStatus" class="status" role="status"></div>
   </section>
   <section id="recipeGrid" class="cards"></section>
-  <div class="footer">Changes sync through your online account when connected to the internet.</div>
+  <div class="footer">Shared family collection · Changes sync for all three family members when connected to the internet.</div>
 </main>
 
 <div id="recipeModal" class="modal-backdrop hidden">
@@ -112,7 +112,7 @@
   const cfg = window.RECIPE_APP_CONFIG || {};
   const configured = cfg.supabaseUrl && cfg.supabaseAnonKey &&
     !cfg.supabaseUrl.includes("YOUR_") && !cfg.supabaseAnonKey.includes("YOUR_");
-  let supabase = null, session = null, recipes = [], isSignup = false;
+  let supabase = null, session = null, recipes = [];
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const setStatus = (id, msg, type="") => { $(id).textContent = msg; $(id).className = "status " + type; };
@@ -122,6 +122,24 @@
     show("authView", true); show("appView", false); show("signOut", false);
     $("userEmail").textContent = "";
     if (!configured) setStatus("authStatus", "The app still needs its secure cloud connection configured. Follow SETUP.md first.", "error");
+  }
+  async function activateFamilySession(nextSession) {
+    if (!nextSession) { session = null; showAuth(); return; }
+    session = nextSession;
+    const { data: membership, error } = await supabase
+      .from("family_members")
+      .select("family_id")
+      .eq("user_id", session.user.id)
+      .limit(1)
+      .maybeSingle();
+    if (error || !membership) {
+      await supabase.auth.signOut();
+      session = null;
+      showAuth();
+      setStatus("authStatus", error ? "Could not verify family access: " + error.message : "This account is not part of Nigels Family Recipe Book. Please contact Nigel.", "error");
+      return;
+    }
+    showApp();
   }
   function showApp() {
     show("authView", false); show("appView", true); show("signOut", true);
@@ -201,15 +219,13 @@
     $("jsonFile").value="";
   }
 
-  $("toggleAuth").onclick=()=>{isSignup=!isSignup;$("authTitle").textContent=isSignup?"Create your account":"Sign in";$("authSubmit").textContent=isSignup?"Create account":"Sign in";$("toggleAuth").textContent=isSignup?"I already have an account":"Create a new account";$("password").autocomplete=isSignup?"new-password":"current-password";setStatus("authStatus","");};
   $("authForm").onsubmit=async e=>{
-    e.preventDefault(); if(!configured){setStatus("authStatus","Cloud connection not configured. See SETUP.md.","error");return;}
+    e.preventDefault(); if(!configured){setStatus("authStatus","Cloud connection not configured. Please check config.js.","error");return;}
     const email=$("email").value.trim(),password=$("password").value;
-    setStatus("authStatus",isSignup?"Creating account…":"Signing in…");
-    const res=isSignup?await supabase.auth.signUp({email,password}):await supabase.auth.signInWithPassword({email,password});
+    setStatus("authStatus","Signing in…");
+    const res=await supabase.auth.signInWithPassword({email,password});
     if(res.error){setStatus("authStatus",res.error.message,"error");return;}
-    if(isSignup && !res.data.session){setStatus("authStatus","Account created. Check your email to confirm it, then sign in.","ok");return;}
-    session=res.data.session; showApp();
+    await activateFamilySession(res.data.session);
   };
   $("signOut").onclick=async()=>{await supabase.auth.signOut();session=null;showAuth();};
   $("addRecipe").onclick=()=>openModal(); $("closeModal").onclick=()=>show("recipeModal",false);
@@ -224,8 +240,11 @@
   if(!configured){showAuth();}
   else {
     supabase=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
-    supabase.auth.getSession().then(({data})=>{session=data.session;if(session)showApp();else showAuth();});
-    supabase.auth.onAuthStateChange((_event,s)=>{session=s;if(s)showApp();else showAuth();});
+    supabase.auth.getSession().then(({data})=>activateFamilySession(data.session));
+    supabase.auth.onAuthStateChange((_event, s)=>{
+      // Defer the membership lookup until after the auth callback returns.
+      Promise.resolve().then(()=>activateFamilySession(s));
+    });
   }
 })();
 </script>

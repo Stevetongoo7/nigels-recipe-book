@@ -1,59 +1,36 @@
-# Nigel's Recipe Book — setup
+# Nigels Recipe Book — family app
 
-This is a cross-platform installable web app (PWA). It runs on Android and iPhone and uses one Supabase account/database so changes appear on both phones.
+This is an installable web app (PWA) for Android and iPhone. It connects to the Supabase project configured in `config.js`.
 
-## Important: cloud connection is required first
+## Family accounts
 
-The app package is ready, but it cannot synchronise until you connect it to a Supabase project. Supabase provides email/password sign-in and a private database. Your recipes are restricted to your own account by database security policies.
+The app is configured for the three family accounts already added to Supabase Auth and the `Nigels Family Recipe Book` family group:
 
-### 1. Create the free cloud project
-1. Open https://supabase.com/ and create an account.
-2. Create a new project. Save the database password somewhere safe; it is not the recipe-app login password.
-3. In the project, open **SQL Editor**, create a new query, paste all of `supabase-setup.sql`, and run it.
-4. Open **Project Settings → API** (or API Keys). Copy the Project URL and the anon/public key. Do not copy or use the `service_role` / secret key.
+- `steve.tong@lvuk.co.uk`
+- `joy@ukhighlife.co.uk`
+- `fernchibi@gmail.com`
 
-### 2. Connect the app
-1. Open `config.js`.
-2. Replace `YOUR_SUPABASE_PROJECT_URL` with the Project URL.
-3. Replace `YOUR_SUPABASE_ANON_PUBLIC_KEY` with the anon/public key.
-4. Save the file.
+Each person signs in with their own email address and password. The app checks membership in `family_members` before opening the shared recipe collection. New public sign-ups are intentionally disabled in this family build; an administrator must create additional accounts and add them to the family group before they can sign in.
 
-### 3. Publish the app over HTTPS
-The app needs an HTTPS website address to install as a PWA. A simple option is GitHub Pages:
-1. Create a private or public GitHub repository and upload the files in this folder.
-2. Enable **Settings → Pages** and publish the main branch.
-3. Open the resulting HTTPS website address on each phone.
+## Supabase connection
 
-You can also use another static HTTPS host. Do not upload passwords or a Supabase service-role key.
+`config.js` contains the project URL and browser-safe publishable key. Never put a Supabase secret/service-role key or database password in this file or in GitHub. Row Level Security must remain enabled.
 
-### 4. Sign in on both phones
-1. Open the website on the first phone.
-2. Choose **Create a new account**, enter your email and choose a password of at least 8 characters.
-3. Confirm the email if prompted, then sign in.
-4. On Android, use Chrome's menu → **Add to Home screen** or **Install app**.
-5. On iPhone, use Safari's Share button → **Add to Home Screen**.
-6. Open the same website on the other phone and sign in with the same account.
+## Deploy updates to GitHub Pages
 
-## Import your TikTok export
-1. Sign in.
-2. Tap **Import TikTok export**.
-3. Select your `user_data_tiktok.json` export file.
-4. The app imports saved-video links from `Likes and Favorites → Favorite Videos → FavoriteVideoList`. It avoids importing duplicate links for the same account.
+Upload the contents of the `nigels_recipe_book` folder to the root of the existing `nigels-recipe-book` repository and commit the changes. GitHub Pages will publish the update. The service worker cache has been versioned so installed browsers fetch the new app files.
 
-### What the TikTok export contains
-The supplied export has 2,866 saved video entries with a saved date and TikTok share URL. It does not include recipe titles, ingredients, instructions, or dish thumbnails in those entries. Imported entries are therefore labelled as unsorted placeholders. Open the TikTok video, identify the recipe, and edit the entry to add its name, tags, photo URL, ingredients and instructions.
+## Install on phones
 
-## Current first version
-- Email/password sign-in
-- Private account-scoped recipe records
-- Shared collection across signed-in devices
-- Search across names, tags and recipe text
-- Filters for category, protein, cuisine and meal type
-- Add/edit recipe details and image/TikTok links
-- Import TikTok saved-video links
-- Installable PWA shell
+- Android: open the published HTTPS website in Chrome, then choose **Install app** or **Add to Home screen**.
+- iPhone: open the published HTTPS website in Safari, tap **Share**, then **Add to Home Screen**.
 
-## Notes
-- Recipe data synchronises when connected to the internet. Offline editing and automatic photo extraction are not included in this first version.
-- Dish photos can be added using a publicly accessible image URL. A future version can add in-app photo uploads and a more guided TikTok review/import workflow.
-- The app is a starting version. It has not been published or connected to your cloud account yet.
+## Recipe features
+
+- Email/password sign-in for the three family accounts
+- Shared family recipe collection
+- Search and filters for category, protein, cuisine and meal type
+- Add and edit recipe details, ingredients, instructions, dish photo URLs and TikTok links
+- Import TikTok saved-video links from a TikTok JSON export
+
+Recipes synchronise through Supabase when the device is online. TikTok exports provide saved video links, not recipe ingredients or cooking instructions; those details must be added after import.
