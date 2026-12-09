@@ -33,6 +33,11 @@
     .viewer-tabs .btn{flex:0 0 auto;text-decoration:none;display:inline-block}.viewer-tabs .btn.active{background:#2f6549;color:#fff}
     .viewer-body{display:flex;justify-content:center}.viewer-body iframe{border:0;width:100%;max-width:340px;height:740px;border-radius:12px;background:#000}
     .viewer-body img{max-width:100%;max-height:78vh;border-radius:12px;display:block}
+    .recipe.selected{position:relative;outline:3px solid #a33c36;outline-offset:-3px}
+    .recipe.selected::after{content:"✓";position:absolute;top:8px;left:8px;background:#a33c36;color:#fff;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700}
+    .selecting .recipe{cursor:pointer}
+    .selectbar{position:fixed;left:0;right:0;bottom:0;background:#18251d;color:#fff;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;z-index:4}
+    .selectbar .btn{flex:0 0 auto;padding:9px 12px}
     .footer{text-align:center;color:#758077;font-size:.8rem;padding:20px}
     @media(max-width:650px){header{height:110px;min-height:110px;background-size:auto 100%;background-position:center center;padding:0}header .top-actions{right:8px;top:8px;padding:4px}.auth{margin:18px auto}.toolbar{grid-template-columns:1fr}.wrap{padding:12px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.recipe img{height:120px}.recipe .body{padding:10px}.recipe h3{font-size:.95rem}.recipe-actions{flex-direction:column}.recipe-actions button{width:100%}}
   </style>
@@ -61,6 +66,7 @@
     <div class="row">
       <div><h2 style="margin:0">Nigels Family Recipe Book</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
       <button id="addRecipe" class="btn">＋ Add recipe</button>
+      <button id="selectMode" class="btn secondary">Select to delete</button>
       <button id="importTikTok" class="btn secondary">Import TikTok export</button>
     </div>
     <div class="toolbar" style="margin-top:15px">
@@ -98,9 +104,18 @@
       <label>Ingredients</label><textarea id="ingredients" placeholder="One ingredient per line"></textarea>
       <label>Cooking instructions</label><textarea id="instructions" placeholder="Add the steps here"></textarea>
       <button class="btn" type="submit" style="width:100%;margin-top:14px">Save recipe</button>
+      <button class="btn danger hidden" id="deleteRecipe" type="button" style="width:100%;margin-top:10px">Delete this recipe</button>
       <div id="formStatus" class="status"></div>
     </form>
   </div>
+</div>
+
+<div id="selectBar" class="selectbar hidden">
+  <strong id="selCount">0 selected</strong>
+  <button id="selAll" class="btn secondary">Select all shown</button>
+  <button id="selNone" class="btn secondary">Clear</button>
+  <button id="selDelete" class="btn danger">Delete selected</button>
+  <button id="selDone" class="btn secondary">Done</button>
 </div>
 
 <div id="viewModal" class="modal-backdrop hidden">
@@ -177,15 +192,19 @@
     if (value == null) return "";
     return String(value);
   }
+  let selectOn = false, lastShown = [];
+  const selected = new Set();
+  function updateBar() { $("selCount").textContent = selected.size + " selected"; $("selDelete").disabled = !selected.size; }
   function render() {
     const q = $("search").value.toLowerCase().trim(), cat=$("categoryFilter").value, prot=$("proteinFilter").value, cui=$("cuisineFilter").value, meal=$("mealFilter").value;
     const filtered = recipes.filter(r => {
       const hay=[r.title,r.category,r.protein,r.cuisine,r.meal_type,formatList(r.ingredients),formatList(r.instructions)].join(" ").toLowerCase();
       return (!q || hay.includes(q)) && (!cat || r.category===cat) && (!prot || r.protein===prot) && (!cui || r.cuisine===cui) && (!meal || r.meal_type===meal);
     });
+    lastShown = filtered.map(r=>r.id);
     $("countLabel").textContent = `${filtered.length} of ${recipes.length} recipes`;
     $("recipeGrid").innerHTML = filtered.length ? filtered.map(r=>`
-      <article class="panel recipe">
+      <article class="panel recipe${selected.has(r.id)?" selected":""}" data-card="${esc(r.id)}">
         ${r.image_url ? `<img src="${esc(r.image_url)}" alt="${esc(r.title)}" loading="lazy" data-view="${esc(r.id)}" onerror="this.style.display='none'">` : `<div data-view="${esc(r.id)}" style="height:125px;background:#e8eee8;display:grid;place-items:center;font-size:2.5rem">🍲</div>`}
         <div class="body"><h3 data-view="${esc(r.id)}">${esc(r.title)}</h3>
           <div class="tags">${[r.category,r.protein,r.cuisine,r.meal_type].filter(Boolean).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
@@ -224,7 +243,7 @@
       const key=["title","category","protein","cuisine","meal_type","image_url","tiktok_url","ingredients","instructions"][i];
       $(id).value=(id === "ingredients" || id === "instructions") ? formatList(r?.[key]) : (r?.[key]||"");
     });
-    setStatus("formStatus",""); show("recipeModal",true);
+    show("deleteRecipe", !!r); setStatus("formStatus",""); show("recipeModal",true);
   }
   function editRecipe(id) { const r=recipes.find(x=>x.id===id); if(r) openModal(r); }
   async function saveRecipe(e) {
@@ -269,6 +288,42 @@
   $("viewModal").addEventListener("click",e=>{if(e.target===$("viewModal"))closeViewer();});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("viewModal").classList.contains("hidden"))closeViewer();});
   $("recipeForm").onsubmit=saveRecipe;
+  $("deleteRecipe").onclick=async()=>{
+    const id=$("recipeId").value; if(!id) return;
+    if(!confirm("Delete this recipe for everyone in the family? This can't be undone.")) return;
+    setStatus("formStatus","Deleting…");
+    const {error}=await supabase.from("recipes").delete().eq("id",id);
+    if(error){setStatus("formStatus",error.message,"error");return;}
+    show("recipeModal",false); await loadRecipes();
+  };
+  function setSelectMode(on) {
+    selectOn=on; if(!on) selected.clear();
+    document.body.classList.toggle("selecting",on); show("selectBar",on); updateBar();
+    $("selectMode").textContent = on ? "Selecting…" : "Select to delete"; render();
+  }
+  $("selectMode").onclick=()=>setSelectMode(!selectOn);
+  $("selDone").onclick=()=>setSelectMode(false);
+  $("selAll").onclick=()=>{lastShown.forEach(id=>selected.add(id)); updateBar(); render();};
+  $("selNone").onclick=()=>{selected.clear(); updateBar(); render();};
+  $("recipeGrid").addEventListener("click",e=>{
+    if(!selectOn) return;
+    const card=e.target.closest("[data-card]"); if(!card) return;
+    e.stopPropagation(); e.preventDefault();
+    const id=card.dataset.card;
+    if(selected.has(id)){selected.delete(id);card.classList.remove("selected");} else {selected.add(id);card.classList.add("selected");}
+    updateBar();
+  },true);
+  $("selDelete").onclick=async()=>{
+    const ids=[...selected]; if(!ids.length) return;
+    if(!confirm(`Delete ${ids.length} recipe${ids.length>1?"s":""} for everyone in the family? This can't be undone.`)) return;
+    setStatus("appStatus","Deleting…");
+    for(let i=0;i<ids.length;i+=100){
+      const {error}=await supabase.from("recipes").delete().in("id",ids.slice(i,i+100));
+      if(error){setStatus("appStatus","Delete stopped: "+error.message,"error");return;}
+    }
+    selected.clear(); updateBar(); await loadRecipes();
+    setStatus("appStatus",`Deleted ${ids.length} recipe${ids.length>1?"s":""}.`,"ok");
+  };
   $("importTikTok").onclick=()=>$("jsonFile").click();
   $("jsonFile").onchange=e=>{if(e.target.files[0])importTikTok(e.target.files[0]);};
   ["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",render));
