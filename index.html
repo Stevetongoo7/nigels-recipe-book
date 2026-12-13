@@ -69,6 +69,7 @@
       <button id="addRecipe" class="btn">＋ Add recipe</button>
       <button id="selectMode" class="btn secondary">Select to delete</button>
       <button id="importTikTok" class="btn secondary">Import TikTok export</button>
+      <button id="importDetails" class="btn secondary">Import ingredients file</button>
     </div>
     <div class="toolbar" style="margin-top:15px">
       <input id="search" placeholder="Search dishes, ingredients, cuisine…">
@@ -128,11 +129,13 @@
       <a id="openTikTok" class="btn secondary" target="_blank" rel="noopener">Open in TikTok</a>
     </div>
     <div id="viewBody" class="viewer-body"></div>
+    <div id="viewDetails" class="hidden" style="margin-top:14px"></div>
     <p class="small muted">If the video doesn't play here, the creator may have switched off embedding. Use “Open in TikTok”.</p>
   </div>
 </div>
 
 <input id="jsonFile" type="file" accept="application/json,.json" class="hidden">
+<input id="detailsFile" type="file" accept="application/json,.json" class="hidden">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script>
@@ -233,10 +236,15 @@
     $("viewTitle").textContent = r.title;
     show("tabVideo", !!vid); show("tabPicture", !!r.image_url); show("openTikTok", safeLink);
     if (safeLink) $("openTikTok").href = r.tiktok_url;
+    const ing = Array.isArray(r.ingredients) ? r.ingredients : String(r.ingredients||"").split("\n").filter(x=>x.trim());
+    const ins = Array.isArray(r.instructions) ? r.instructions : String(r.instructions||"").split("\n").filter(x=>x.trim());
+    $("viewDetails").innerHTML = (ing.length ? `<h3 style="margin:0 0 6px">Ingredients</h3><ul style="margin:0 0 14px;padding-left:20px">${ing.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : "") +
+      (ins.length ? `<h3 style="margin:0 0 6px">Method</h3><ol style="margin:0;padding-left:20px">${ins.map(x=>`<li style="margin-bottom:6px">${esc(x)}</li>`).join("")}</ol>` : "");
+    show("viewDetails", ing.length || ins.length);
     show("viewModal", true);
     setView(vid ? "video" : "picture");
   }
-  function closeViewer() { show("viewModal", false); $("viewBody").innerHTML = ""; viewing = null; }
+  function closeViewer() { show("viewModal", false); $("viewBody").innerHTML = ""; $("viewDetails").innerHTML = ""; show("viewDetails", false); viewing = null; }
   function openModal(r=null) {
     $("recipeForm").reset(); $("recipeId").value=r?.id||"";
     $("modalTitle").textContent=r?"Edit recipe":"Add recipe";
@@ -325,7 +333,28 @@
     selected.clear(); updateBar(); await loadRecipes();
     setStatus("appStatus",`Deleted ${ids.length} recipe${ids.length>1?"s":""}.`,"ok");
   };
+  async function importDetails(file) {
+    setStatus("appStatus","Reading ingredients file…");
+    try {
+      const list=JSON.parse(await file.text());
+      if(!Array.isArray(list)) throw new Error("This doesn't look like parsed_preview.json.");
+      const empty=v=>v==null||v===""||(Array.isArray(v)&&!v.length);
+      const byVid=new Map(recipes.map(r=>[videoId(r.tiktok_url),r]));
+      const todo=list.filter(x=>{const r=byVid.get(String(x.id)); return r&&empty(r.ingredients)&&empty(r.instructions);});
+      let done=0, failed=0;
+      for(let i=0;i<todo.length;i+=10){
+        setStatus("appStatus",`Filling in recipes… ${done}/${todo.length}`);
+        const res=await Promise.all(todo.slice(i,i+10).map(x=>supabase.from("recipes").update({ingredients:x.ingredients,instructions:x.instructions}).eq("id",byVid.get(String(x.id)).id)));
+        res.forEach(r=>r.error?failed++:done++);
+      }
+      await loadRecipes();
+      setStatus("appStatus",`Filled in ${done} recipes. ${list.length-todo.length} skipped (already had details or not in your list).${failed?` ${failed} failed.`:""}`, failed?"error":"ok");
+    } catch(err) { setStatus("appStatus","Import failed: "+err.message,"error"); }
+    $("detailsFile").value="";
+  }
   $("importTikTok").onclick=()=>$("jsonFile").click();
+  $("importDetails").onclick=()=>$("detailsFile").click();
+  $("detailsFile").onchange=e=>{if(e.target.files[0])importDetails(e.target.files[0]);};
   $("jsonFile").onchange=e=>{if(e.target.files[0])importTikTok(e.target.files[0]);};
   ["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",render));
   $("clearFilters").onclick=()=>{["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).value="");render();};
