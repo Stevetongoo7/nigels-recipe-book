@@ -239,7 +239,7 @@
     const ing = Array.isArray(r.ingredients) ? r.ingredients : String(r.ingredients||"").split("\n").filter(x=>x.trim());
     const ins = Array.isArray(r.instructions) ? r.instructions : String(r.instructions||"").split("\n").filter(x=>x.trim());
     $("viewDetails").innerHTML = (ing.length ? `<h3 style="margin:0 0 6px">Ingredients</h3><ul style="margin:0 0 14px;padding-left:20px">${ing.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : "") +
-      (ins.length ? `<h3 style="margin:0 0 6px">Method</h3><ol style="margin:0;padding-left:20px">${ins.map(x=>`<li style="margin-bottom:6px">${esc(x)}</li>`).join("")}</ol>` : "");
+      (ins.length===1&&!ing.length ? `<h3 style="margin:0 0 6px">Recipe (from the video caption)</h3><p style="margin:0;line-height:1.5">${esc(ins[0])}</p>` : ins.length ? `<h3 style="margin:0 0 6px">Method</h3><ol style="margin:0;padding-left:20px">${ins.map(x=>`<li style="margin-bottom:6px">${esc(x)}</li>`).join("")}</ol>` : "");
     show("viewDetails", ing.length || ins.length);
     show("viewModal", true);
     setView(vid ? "video" : "picture");
