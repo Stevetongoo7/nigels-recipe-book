@@ -238,9 +238,11 @@
     if (safeLink) $("openTikTok").href = r.tiktok_url;
     const ing = Array.isArray(r.ingredients) ? r.ingredients : String(r.ingredients||"").split("\n").filter(x=>x.trim());
     const ins = Array.isArray(r.instructions) ? r.instructions : String(r.instructions||"").split("\n").filter(x=>x.trim());
-    $("viewDetails").innerHTML = (ing.length ? `<h3 style="margin:0 0 6px">Ingredients</h3><ul style="margin:0 0 14px;padding-left:20px">${ing.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : "") +
+    $("viewDetails").innerHTML = (ing.length ? `<h3 style="margin:0 0 6px">Ingredients</h3><ul style="margin:0 0 14px;padding-left:20px">${ing.map(x=>/:$/.test(x)&&x.length<=45?`<li style="list-style:none;margin:10px 0 2px -20px;font-weight:600">${esc(x)}</li>`:`<li>${esc(x)}</li>`).join("")}</ul>` : "") +
       (ins.length===1&&!ing.length ? `<h3 style="margin:0 0 6px">Recipe (from the video caption)</h3><p style="margin:0;line-height:1.5">${esc(ins[0])}</p>` : ins.length ? `<h3 style="margin:0 0 6px">Method</h3><ol style="margin:0;padding-left:20px">${ins.map(x=>`<li style="margin-bottom:6px">${esc(x)}</li>`).join("")}</ol>` : "");
-    show("viewDetails", ing.length || ins.length);
+    const link=/^https?:\/\//i.test(r.source_url||"")?`<p style="margin:14px 0 0"><a class="btn secondary" href="${esc(r.source_url)}" target="_blank" rel="noopener">Full recipe on the creator's site ↗</a></p>`:"";
+    $("viewDetails").innerHTML += link;
+    show("viewDetails", ing.length || ins.length || !!link);
     show("viewModal", true);
     setView(vid ? "video" : "picture");
   }
@@ -334,21 +336,37 @@
     setStatus("appStatus",`Deleted ${ids.length} recipe${ids.length>1?"s":""}.`,"ok");
   };
   async function importDetails(file) {
-    setStatus("appStatus","Reading ingredients file…");
+    setStatus("appStatus","Reading file…");
     try {
       const list=JSON.parse(await file.text());
-      if(!Array.isArray(list)) throw new Error("This doesn't look like parsed_preview.json.");
+      if(!Array.isArray(list)) throw new Error("This doesn't look like an import file.");
       const empty=v=>v==null||v===""||(Array.isArray(v)&&!v.length);
+      const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
       const byVid=new Map(recipes.map(r=>[videoId(r.tiktok_url),r]));
-      const todo=list.filter(x=>{const r=byVid.get(String(x.id)); return r&&empty(r.ingredients)&&empty(r.instructions);});
-      let done=0, failed=0;
-      for(let i=0;i<todo.length;i+=10){
-        setStatus("appStatus",`Filling in recipes… ${done}/${todo.length}`);
-        const res=await Promise.all(todo.slice(i,i+10).map(x=>supabase.from("recipes").update({ingredients:x.ingredients,instructions:x.instructions}).eq("id",byVid.get(String(x.id)).id)));
-        res.forEach(r=>r.error?failed++:done++);
+      const jobs=[]; let skipped=0;
+      for(const x of list){
+        const r=byVid.get(String(x.id)); if(!r){skipped++;continue;}
+        const p={};
+        if(x.ingredients||x.instructions){
+          const fresh=empty(r.ingredients)&&empty(r.instructions);
+          const unedited=x.replace_if&&same(r.ingredients,x.replace_if.ingredients)&&same(r.instructions,x.replace_if.instructions);
+          if(fresh||unedited){p.ingredients=x.ingredients||[];p.instructions=x.instructions||[];}
+        }
+        const link=x.source_url&&!r.source_url&&/^https?:\/\//i.test(x.source_url)?x.source_url:null;
+        if(!Object.keys(p).length&&!link){skipped++;continue;}
+        jobs.push({id:r.id,p,link});
+      }
+      let done=0, failed=0, linkFail=0, n=0;
+      for(let i=0;i<jobs.length;i+=10){
+        setStatus("appStatus",`Updating recipes… ${n}/${jobs.length}`);
+        await Promise.all(jobs.slice(i,i+10).map(async j=>{
+          if(Object.keys(j.p).length){const {error}=await supabase.from("recipes").update(j.p).eq("id",j.id); if(error) failed++; else done++;}
+          if(j.link){const {error}=await supabase.from("recipes").update({source_url:j.link}).eq("id",j.id); if(error) linkFail++;}
+          n++;
+        }));
       }
       await loadRecipes();
-      setStatus("appStatus",`Filled in ${done} recipes. ${list.length-todo.length} skipped (already had details or not in your list).${failed?` ${failed} failed.`:""}`, failed?"error":"ok");
+      setStatus("appStatus",`Updated ${done} recipes. ${skipped} skipped (already had details, edited by you, or not in your list).${failed?` ${failed} failed.`:""}${linkFail?` Blog links could not be saved (${linkFail}) — the source_url column may be missing.`:""}`, (failed||linkFail)?"error":"ok");
     } catch(err) { setStatus("appStatus","Import failed: "+err.message,"error"); }
     $("detailsFile").value="";
   }
