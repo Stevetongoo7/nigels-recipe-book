@@ -68,8 +68,6 @@
       <div><h2 style="margin:0">Nigels Family Recipe Book</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
       <button id="addRecipe" class="btn">＋ Add recipe</button>
       <button id="selectMode" class="btn secondary">Select to delete</button>
-      <button id="importTikTok" class="btn secondary">Import TikTok export</button>
-      <button id="importDetails" class="btn secondary">Import ingredients file</button>
     </div>
     <div class="toolbar" style="margin-top:15px">
       <input id="search" placeholder="Search dishes, ingredients, cuisine…">
@@ -134,8 +132,6 @@
   </div>
 </div>
 
-<input id="jsonFile" type="file" accept="application/json,.json" class="hidden">
-<input id="detailsFile" type="file" accept="application/json,.json" class="hidden">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script>
@@ -214,7 +210,7 @@
           <div class="tags">${[r.category,r.protein,r.cuisine,r.meal_type].filter(Boolean).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
           <div class="recipe-actions"><button class="btn secondary" data-edit="${r.id}">Edit</button>${(r.tiktok_url||r.image_url)?`<button class="btn secondary" data-view="${esc(r.id)}">▶ Watch</button>`:""}</div>
         </div>
-      </article>`).join("") : `<div class="panel empty" style="grid-column:1/-1">${recipes.length ? "No recipes match those filters." : "Your recipe collection is empty. Import your TikTok export or add your first recipe."}</div>`;
+      </article>`).join("") : `<div class="panel empty" style="grid-column:1/-1">${recipes.length ? "No recipes match those filters." : "Your recipe collection is empty. Add your first recipe."}</div>`;
     $("recipeGrid").querySelectorAll("[data-edit]").forEach(b=>b.addEventListener("click",()=>editRecipe(b.dataset.edit)));
     $("recipeGrid").querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>openViewer(b.dataset.view)));
   }
@@ -266,24 +262,6 @@
     if(result.error){setStatus("formStatus",result.error.message,"error");return;}
     show("recipeModal",false); await loadRecipes();
   }
-  async function importTikTok(file) {
-    setStatus("appStatus","Reading TikTok export…");
-    try {
-      const data=JSON.parse(await file.text());
-      const list=data?.["Likes and Favorites"]?.["Favorite Videos"]?.FavoriteVideoList;
-      if(!Array.isArray(list)) throw new Error("I couldn't find Likes and Favorites → Favorite Videos → FavoriteVideoList in this JSON file.");
-      const rows=list.filter(x=>x?.Link).map(x=>({title:"TikTok video — add recipe details",tiktok_url:x.Link,saved_at:null,category:"Unsorted"}));
-      let added=0;
-      for(let i=0;i<rows.length;i+=100) {
-        const {data:out,error}=await supabase.from("recipes").upsert(rows.slice(i,i+100),{onConflict:"user_id,tiktok_url",ignoreDuplicates:true}).select("id");
-        if(error) throw error; added += out?.length || 0;
-      }
-      await loadRecipes();
-      setStatus("appStatus",`Import checked ${rows.length} saved video links. ${added} new links were added; existing links were left alone. The imported entries need recipe names/photos and categorising.`, "ok");
-    } catch(err) { setStatus("appStatus","Import failed: "+err.message,"error"); }
-    $("jsonFile").value="";
-  }
-
   $("authForm").onsubmit=async e=>{
     e.preventDefault(); if(!configured){setStatus("authStatus","Cloud connection not configured. Please check config.js.","error");return;}
     const email=$("email").value.trim(),password=$("password").value;
@@ -335,45 +313,6 @@
     selected.clear(); updateBar(); await loadRecipes();
     setStatus("appStatus",`Deleted ${ids.length} recipe${ids.length>1?"s":""}.`,"ok");
   };
-  async function importDetails(file) {
-    setStatus("appStatus","Reading file…");
-    try {
-      const list=JSON.parse(await file.text());
-      if(!Array.isArray(list)) throw new Error("This doesn't look like an import file.");
-      const empty=v=>v==null||v===""||(Array.isArray(v)&&!v.length);
-      const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
-      const byVid=new Map(recipes.map(r=>[videoId(r.tiktok_url),r]));
-      const jobs=[]; let skipped=0;
-      for(const x of list){
-        const r=byVid.get(String(x.id)); if(!r){skipped++;continue;}
-        const p={};
-        if(x.ingredients||x.instructions){
-          const fresh=empty(r.ingredients)&&empty(r.instructions);
-          const unedited=x.replace_if&&same(r.ingredients,x.replace_if.ingredients)&&same(r.instructions,x.replace_if.instructions);
-          if(fresh||unedited){p.ingredients=x.ingredients||[];p.instructions=x.instructions||[];}
-        }
-        const link=x.source_url&&!r.source_url&&/^https?:\/\//i.test(x.source_url)?x.source_url:null;
-        if(!Object.keys(p).length&&!link){skipped++;continue;}
-        jobs.push({id:r.id,p,link});
-      }
-      let done=0, failed=0, linkFail=0, n=0;
-      for(let i=0;i<jobs.length;i+=10){
-        setStatus("appStatus",`Updating recipes… ${n}/${jobs.length}`);
-        await Promise.all(jobs.slice(i,i+10).map(async j=>{
-          if(Object.keys(j.p).length){const {error}=await supabase.from("recipes").update(j.p).eq("id",j.id); if(error) failed++; else done++;}
-          if(j.link){const {error}=await supabase.from("recipes").update({source_url:j.link}).eq("id",j.id); if(error) linkFail++;}
-          n++;
-        }));
-      }
-      await loadRecipes();
-      setStatus("appStatus",`Updated ${done} recipes. ${skipped} skipped (already had details, edited by you, or not in your list).${failed?` ${failed} failed.`:""}${linkFail?` Blog links could not be saved (${linkFail}) — the source_url column may be missing.`:""}`, (failed||linkFail)?"error":"ok");
-    } catch(err) { setStatus("appStatus","Import failed: "+err.message,"error"); }
-    $("detailsFile").value="";
-  }
-  $("importTikTok").onclick=()=>$("jsonFile").click();
-  $("importDetails").onclick=()=>$("detailsFile").click();
-  $("detailsFile").onchange=e=>{if(e.target.files[0])importDetails(e.target.files[0]);};
-  $("jsonFile").onchange=e=>{if(e.target.files[0])importTikTok(e.target.files[0]);};
   ["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",render));
   $("clearFilters").onclick=()=>{["search","categoryFilter","proteinFilter","cuisineFilter","mealFilter"].forEach(id=>$(id).value="");render();};
 
