@@ -67,7 +67,6 @@
     <div class="row">
       <div><h2 style="margin:0">Nigels Family Recipe Book</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
       <button id="addRecipe" class="btn">＋ Add recipe</button>
-      <button id="importTikTok" class="btn secondary">Import TikTok recipe</button>
       <button id="selectMode" class="btn secondary">Select to delete</button>
     </div>
     <div class="toolbar" style="margin-top:15px">
@@ -102,7 +101,10 @@
         <div><label>Meal type</label><select id="mealType"><option value="">Choose…</option><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snack</option><option>Dessert</option><option>Side dish</option><option>Bread</option><option>Soup</option></select></div>
       </div>
       <label>Dish photo URL</label><input id="imageUrl" type="url" placeholder="https://…">
-      <label>TikTok video link</label><input id="tiktokUrl" type="url" placeholder="https://www.tiktok.com/…">
+      <label>TikTok video or photo link</label><input id="tiktokUrl" type="url" placeholder="https://www.tiktok.com/@creator/video/… or /photo/…">
+      <label>Video caption or spoken transcript (optional)</label><textarea id="importCaption" placeholder="Paste the recipe caption or spoken transcript here if available."></textarea>
+      <button id="runTikTokImport" class="btn secondary" type="button" style="width:100%;margin-top:10px">Analyse TikTok recipe with Gemini</button>
+      <div id="importStatus" class="status" role="status"></div>
       <label>Ingredients</label><textarea id="ingredients" placeholder="One ingredient per line"></textarea>
       <label>Cooking instructions</label><textarea id="instructions" placeholder="Add the steps here"></textarea>
       <button class="btn" type="submit" style="width:100%;margin-top:14px">Save recipe</button>
@@ -112,20 +114,6 @@
   </div>
 </div>
 
-
-<div id="importModal" class="modal-backdrop hidden">
-  <div class="modal">
-    <div class="row"><h2 style="margin:0">Import recipe from TikTok</h2><button id="closeImport" class="btn secondary" type="button" style="flex:0 0 auto">Close</button></div>
-    <p class="muted small">Paste the TikTok video link. If the video has a written caption or you have a transcript, paste it below to improve the extraction.</p>
-    <label for="importTikTokUrl">TikTok video link *</label>
-    <input id="importTikTokUrl" type="url" placeholder="https://www.tiktok.com/@creator/video/..." required>
-    <label for="importCaption">Video caption or spoken transcript (optional)</label>
-    <textarea id="importCaption" rows="6" placeholder="Paste the recipe caption or transcript here. Include ingredient quantities and cooking steps if available."></textarea>
-    <button id="runTikTokImport" class="btn" type="button" style="width:100%;margin-top:12px">Analyse recipe with Gemini</button>
-    <div id="importStatus" class="status" role="status"></div>
-    <p class="small muted">TikTok may not make its caption available automatically. Gemini will only use information it receives; missing ingredients or quantities will be flagged rather than guessed. Nothing is saved until you review and press Save recipe.</p>
-  </div>
-</div>
 
 <div id="selectBar" class="selectbar hidden">
   <strong id="selCount">0 selected</strong>
@@ -262,6 +250,7 @@
   function closeViewer() { show("viewModal", false); $("viewBody").innerHTML = ""; $("viewDetails").innerHTML = ""; show("viewDetails", false); viewing = null; }
   function openModal(r=null, review=null) {
     $("recipeForm").reset(); $("recipeId").value=r?.id||"";
+    $("importCaption").value=""; setStatus("importStatus","");
     $("modalTitle").textContent=review ? "Review imported recipe" : (r?"Edit recipe":"Add recipe");
     ["title","category","protein","cuisine","mealType","imageUrl","tiktokUrl","ingredients","instructions"].forEach((id,i)=>{
       const key=["title","category","protein","cuisine","meal_type","image_url","tiktok_url","ingredients","instructions"][i];
@@ -288,19 +277,11 @@
     show("recipeModal",false); await loadRecipes();
   }
 
-  function openTikTokImport() {
-    $("importTikTokUrl").value="";
-    $("importCaption").value="";
-    setStatus("importStatus","");
-    show("importModal",true);
-    $("importTikTokUrl").focus();
-  }
-
   async function runTikTokImport() {
-    const tiktokUrl=$("importTikTokUrl").value.trim();
+    const tiktokUrl=$("tiktokUrl").value.trim();
     const captionText=$("importCaption").value.trim();
     if(!/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(tiktokUrl)) {
-      setStatus("importStatus","Please enter a valid TikTok video link.","error");
+      setStatus("importStatus","Please enter a valid TikTok video or photo link.","error");
       return;
     }
     if(!session?.access_token) {
@@ -334,14 +315,13 @@
         ingredients:Array.isArray(recipe.ingredients)?recipe.ingredients:[],
         instructions:Array.isArray(recipe.instructions)?recipe.instructions:[]
       };
-      show("importModal",false);
       openModal(draft,{notes:recipe.notes||[],missing_info:recipe.missing_info||[]});
     } catch(err) {
       console.error("TikTok recipe import failed:",err);
       setStatus("importStatus",err.message||"Recipe analysis failed. Please try again.","error");
     } finally {
       $("runTikTokImport").disabled=false;
-      $("runTikTokImport").textContent="Analyse recipe with Gemini";
+      $("runTikTokImport").textContent="Analyse TikTok recipe with Gemini";
     }
   }
 
@@ -354,9 +334,8 @@
     await activateFamilySession(res.data.session);
   };
   $("signOut").onclick=async()=>{await supabase.auth.signOut();session=null;showAuth();};
-  $("addRecipe").onclick=()=>openModal(); $("importTikTok").onclick=openTikTokImport; $("runTikTokImport").onclick=runTikTokImport; $("closeImport").onclick=()=>show("importModal",false); $("closeModal").onclick=()=>show("recipeModal",false);
+  $("addRecipe").onclick=()=>openModal(); $("runTikTokImport").onclick=runTikTokImport; $("closeModal").onclick=()=>show("recipeModal",false);
   $("recipeModal").addEventListener("click",e=>{if(e.target===$("recipeModal"))show("recipeModal",false);});
-  $("importModal").addEventListener("click",e=>{if(e.target===$("importModal"))show("importModal",false);});
   $("closeView").onclick=closeViewer; $("tabVideo").onclick=()=>setView("video"); $("tabPicture").onclick=()=>setView("picture");
   $("viewModal").addEventListener("click",e=>{if(e.target===$("viewModal"))closeViewer();});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("viewModal").classList.contains("hidden"))closeViewer();});
