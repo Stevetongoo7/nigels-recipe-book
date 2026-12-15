@@ -67,6 +67,7 @@
     <div class="row">
       <div><h2 style="margin:0">Nigels Family Recipe Book</h2><div class="muted small" id="countLabel">Loading recipes…</div></div>
       <button id="addRecipe" class="btn">＋ Add recipe</button>
+      <button id="importTikTok" class="btn secondary">Import TikTok recipe</button>
       <button id="selectMode" class="btn secondary">Select to delete</button>
     </div>
     <div class="toolbar" style="margin-top:15px">
@@ -89,6 +90,7 @@
   <div class="modal">
     <div class="row"><h2 id="modalTitle">Add recipe</h2><button id="closeModal" class="btn secondary" style="flex:0 0 auto">Close</button></div>
     <form id="recipeForm">
+      <div id="importReviewNotes" class="panel hidden" style="background:#f4f7f1;margin:0 0 12px;padding:12px"></div>
       <input id="recipeId" type="hidden">
       <label>Dish name *</label><input id="title" required placeholder="e.g. Thai chicken soup">
       <div class="row">
@@ -107,6 +109,21 @@
       <button class="btn danger hidden" id="deleteRecipe" type="button" style="width:100%;margin-top:10px">Delete this recipe</button>
       <div id="formStatus" class="status"></div>
     </form>
+  </div>
+</div>
+
+
+<div id="importModal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="row"><h2 style="margin:0">Import recipe from TikTok</h2><button id="closeImport" class="btn secondary" type="button" style="flex:0 0 auto">Close</button></div>
+    <p class="muted small">Paste the TikTok video link. If the video has a written caption or you have a transcript, paste it below to improve the extraction.</p>
+    <label for="importTikTokUrl">TikTok video link *</label>
+    <input id="importTikTokUrl" type="url" placeholder="https://www.tiktok.com/@creator/video/..." required>
+    <label for="importCaption">Video caption or spoken transcript (optional)</label>
+    <textarea id="importCaption" rows="6" placeholder="Paste the recipe caption or transcript here. Include ingredient quantities and cooking steps if available."></textarea>
+    <button id="runTikTokImport" class="btn" type="button" style="width:100%;margin-top:12px">Analyse recipe with Gemini</button>
+    <div id="importStatus" class="status" role="status"></div>
+    <p class="small muted">TikTok may not make its caption available automatically. Gemini will only use information it receives; missing ingredients or quantities will be flagged rather than guessed. Nothing is saved until you review and press Save recipe.</p>
   </div>
 </div>
 
@@ -243,14 +260,22 @@
     setView(vid ? "video" : "picture");
   }
   function closeViewer() { show("viewModal", false); $("viewBody").innerHTML = ""; $("viewDetails").innerHTML = ""; show("viewDetails", false); viewing = null; }
-  function openModal(r=null) {
+  function openModal(r=null, review=null) {
     $("recipeForm").reset(); $("recipeId").value=r?.id||"";
-    $("modalTitle").textContent=r?"Edit recipe":"Add recipe";
+    $("modalTitle").textContent=review ? "Review imported recipe" : (r?"Edit recipe":"Add recipe");
     ["title","category","protein","cuisine","mealType","imageUrl","tiktokUrl","ingredients","instructions"].forEach((id,i)=>{
       const key=["title","category","protein","cuisine","meal_type","image_url","tiktok_url","ingredients","instructions"][i];
       $(id).value=(id === "ingredients" || id === "instructions") ? formatList(r?.[key]) : (r?.[key]||"");
     });
-    show("deleteRecipe", !!r); setStatus("formStatus",""); show("recipeModal",true);
+    const notes=$("importReviewNotes");
+    if(review) {
+      const noteItems=[...(review.notes||[]),...(review.missing_info||[]).map(x=>"Missing or unclear: "+x)];
+      notes.innerHTML="<strong>Gemini extraction review</strong><p class='small' style='margin:6px 0 0'>Please check all details before saving.</p>"+(noteItems.length ? "<ul style='margin:8px 0 0;padding-left:20px'>"+noteItems.map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>" : "<p class='small' style='margin:6px 0 0'>No additional warnings were returned. Please still check the recipe carefully.</p>");
+      show("importReviewNotes",true);
+    } else {
+      notes.innerHTML=""; show("importReviewNotes",false);
+    }
+    show("deleteRecipe", !!r?.id); setStatus("formStatus", review ? "Review and correct the extracted details, then press Save recipe." : ""); show("recipeModal",true);
   }
   function editRecipe(id) { const r=recipes.find(x=>x.id===id); if(r) openModal(r); }
   async function saveRecipe(e) {
@@ -262,6 +287,64 @@
     if(result.error){setStatus("formStatus",result.error.message,"error");return;}
     show("recipeModal",false); await loadRecipes();
   }
+
+  function openTikTokImport() {
+    $("importTikTokUrl").value="";
+    $("importCaption").value="";
+    setStatus("importStatus","");
+    show("importModal",true);
+    $("importTikTokUrl").focus();
+  }
+
+  async function runTikTokImport() {
+    const tiktokUrl=$("importTikTokUrl").value.trim();
+    const captionText=$("importCaption").value.trim();
+    if(!/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(tiktokUrl)) {
+      setStatus("importStatus","Please enter a valid TikTok video link.","error");
+      return;
+    }
+    if(!session?.access_token) {
+      setStatus("importStatus","Your session has expired. Please sign in again.","error");
+      return;
+    }
+    $("runTikTokImport").disabled=true;
+    $("runTikTokImport").textContent="Analysing…";
+    setStatus("importStatus","Checking the TikTok page and asking Gemini to extract the recipe. This may take a little while.");
+    try {
+      const {data,error}=await supabase.functions.invoke("import-tiktok-recipe",{
+        body:{tiktokUrl,captionText}
+      });
+      if(error) {
+        let message=error.message||"The recipe import function returned an error.";
+        if(error.context && typeof error.context.json==="function") {
+          try { const body=await error.context.json(); message=body.error||body.message||message; } catch(_){}
+        }
+        throw new Error(message);
+      }
+      if(!data?.recipe) throw new Error(data?.error||"Gemini did not return a recipe preview.");
+      const recipe=data.recipe;
+      const draft={
+        title:recipe.title||"",
+        category:recipe.category||"",
+        protein:recipe.protein||"",
+        cuisine:recipe.cuisine||"",
+        meal_type:recipe.meal_type||"",
+        image_url:recipe.image_url||data.thumbnail_url||"",
+        tiktok_url:tiktokUrl,
+        ingredients:Array.isArray(recipe.ingredients)?recipe.ingredients:[],
+        instructions:Array.isArray(recipe.instructions)?recipe.instructions:[]
+      };
+      show("importModal",false);
+      openModal(draft,{notes:recipe.notes||[],missing_info:recipe.missing_info||[]});
+    } catch(err) {
+      console.error("TikTok recipe import failed:",err);
+      setStatus("importStatus",err.message||"Recipe analysis failed. Please try again.","error");
+    } finally {
+      $("runTikTokImport").disabled=false;
+      $("runTikTokImport").textContent="Analyse recipe with Gemini";
+    }
+  }
+
   $("authForm").onsubmit=async e=>{
     e.preventDefault(); if(!configured){setStatus("authStatus","Cloud connection not configured. Please check config.js.","error");return;}
     const email=$("email").value.trim(),password=$("password").value;
@@ -271,8 +354,9 @@
     await activateFamilySession(res.data.session);
   };
   $("signOut").onclick=async()=>{await supabase.auth.signOut();session=null;showAuth();};
-  $("addRecipe").onclick=()=>openModal(); $("closeModal").onclick=()=>show("recipeModal",false);
+  $("addRecipe").onclick=()=>openModal(); $("importTikTok").onclick=openTikTokImport; $("runTikTokImport").onclick=runTikTokImport; $("closeImport").onclick=()=>show("importModal",false); $("closeModal").onclick=()=>show("recipeModal",false);
   $("recipeModal").addEventListener("click",e=>{if(e.target===$("recipeModal"))show("recipeModal",false);});
+  $("importModal").addEventListener("click",e=>{if(e.target===$("importModal"))show("importModal",false);});
   $("closeView").onclick=closeViewer; $("tabVideo").onclick=()=>setView("video"); $("tabPicture").onclick=()=>setView("picture");
   $("viewModal").addEventListener("click",e=>{if(e.target===$("viewModal"))closeViewer();});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("viewModal").classList.contains("hidden"))closeViewer();});
