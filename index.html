@@ -19,7 +19,7 @@
     .hidden{display:none!important}.muted{color:#68736b}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
     .row>*{flex:1;min-width:140px}label{display:block;font-size:.88rem;font-weight:650;margin:10px 0 5px}
     input,select,textarea{width:100%;padding:11px;border:1px solid #cbd4ca;border-radius:10px;background:#fff;color:#202820}
-    textarea{min-height:84px;resize:vertical}.btn{border:0;border-radius:10px;padding:11px 15px;background:#2f6549;color:#fff;font-weight:650;cursor:pointer}
+    textarea{min-height:84px;resize:vertical}input[type=file]{padding:9px;background:#f8faf7}.btn{border:0;border-radius:10px;padding:11px 15px;background:#2f6549;color:#fff;font-weight:650;cursor:pointer}
     .btn.secondary{background:#e8eee8;color:#263b32}.btn.danger{background:#a33c36}.btn:disabled{opacity:.5}
     .toolbar{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
     .recipe{overflow:hidden;padding:0}.recipe img{width:100%;height:155px;object-fit:cover;background:#e8eee8;display:block}
@@ -116,11 +116,14 @@
 <div id="importModal" class="modal-backdrop hidden">
   <div class="modal">
     <div class="row"><h2 style="margin:0">Import recipe from TikTok</h2><button id="closeImport" class="btn secondary" type="button" style="flex:0 0 auto">Close</button></div>
-    <p class="muted small">Paste the TikTok video link. If the video has a written caption or you have a transcript, paste it below to improve the extraction.</p>
+    <p class="muted small">Paste a TikTok link, upload the actual video file, or do both. Uploading the video lets Gemini analyse its pictures, spoken words and on-screen text even when TikTok blocks public access.</p>
     <label for="importTikTokUrl">TikTok video link *</label>
     <input id="importTikTokUrl" type="url" placeholder="https://www.tiktok.com/@creator/video/..." required>
+    <label for="importVideoFile">Or upload the TikTok video file (MP4, MOV or WebM)</label>
+    <input id="importVideoFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm">
+    <p class="small muted" style="margin:5px 0 10px">For direct video analysis, choose the video saved on your device. Keep it under 5 MB for this upload. You can leave the TikTok link blank when uploading a video.</p>
     <label for="importCaption">Video caption or spoken transcript (optional)</label>
-    <textarea id="importCaption" rows="6" placeholder="Paste the recipe caption or transcript here. Include ingredient quantities and cooking steps if available."></textarea>
+    <textarea id="importCaption" rows="4" placeholder="Optional: paste the recipe caption or transcript here."></textarea>
     <button id="runTikTokImport" class="btn" type="button" style="width:100%;margin-top:12px">Analyse recipe with Gemini</button>
     <div id="importStatus" class="status" role="status"></div>
     <p class="small muted">TikTok may not make its caption available automatically. Gemini will only use information it receives; missing ingredients or quantities will be flagged rather than guessed. Nothing is saved until you review and press Save recipe.</p>
@@ -291,6 +294,7 @@
   function openTikTokImport() {
     $("importTikTokUrl").value="";
     $("importCaption").value="";
+    $("importVideoFile").value="";
     setStatus("importStatus","");
     show("importModal",true);
     $("importTikTokUrl").focus();
@@ -299,8 +303,17 @@
   async function runTikTokImport() {
     const tiktokUrl=$("importTikTokUrl").value.trim();
     const captionText=$("importCaption").value.trim();
-    if(!/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(tiktokUrl)) {
-      setStatus("importStatus","Please enter a valid TikTok video link.","error");
+    const videoFile=$("importVideoFile").files?.[0] || null;
+    if(!videoFile && !/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(tiktokUrl)) {
+      setStatus("importStatus","Enter a TikTok link or choose a video file from your device.","error");
+      return;
+    }
+    if(tiktokUrl && !/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(tiktokUrl)) {
+      setStatus("importStatus","The link must be a valid TikTok URL.","error");
+      return;
+    }
+    if(videoFile && videoFile.size > 5 * 1024 * 1024) {
+      setStatus("importStatus","This video is larger than 5 MB. Please choose a smaller/compressed copy, or use the TikTok link instead.","error");
       return;
     }
     if(!session?.access_token) {
@@ -309,18 +322,19 @@
     }
     $("runTikTokImport").disabled=true;
     $("runTikTokImport").textContent="Analysing…";
-    setStatus("importStatus","Checking the TikTok page and asking Gemini to extract the recipe. This may take a little while.");
+    setStatus("importStatus",videoFile ? "Uploading your video securely to the recipe importer, then asking Gemini to analyse it. Please wait." : "Checking the TikTok page and asking Gemini to extract the recipe. This may take a little while.");
     try {
-      const {data,error}=await supabase.functions.invoke("import-tiktok-recipe",{
-        body:{tiktokUrl,captionText}
+      const formData=new FormData();
+      formData.append("tiktokUrl",tiktokUrl);
+      formData.append("captionText",captionText);
+      if(videoFile) formData.append("videoFile",videoFile,videoFile.name);
+      const response=await fetch(`${cfg.supabaseUrl.replace(/\/$/,"")}/functions/v1/import-tiktok-recipe`,{
+        method:"POST",
+        headers:{apikey:cfg.supabaseAnonKey,Authorization:`Bearer ${session.access_token}`},
+        body:formData
       });
-      if(error) {
-        let message=error.message||"The recipe import function returned an error.";
-        if(error.context && typeof error.context.json==="function") {
-          try { const body=await error.context.json(); message=body.error||body.message||message; } catch(_){}
-        }
-        throw new Error(message);
-      }
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok) throw new Error(data.error||data.message||`Recipe importer returned HTTP ${response.status}.`);
       if(!data?.recipe) throw new Error(data?.error||"Gemini did not return a recipe preview.");
       const recipe=data.recipe;
       const draft={
@@ -335,7 +349,11 @@
         instructions:Array.isArray(recipe.instructions)?recipe.instructions:[]
       };
       show("importModal",false);
-      openModal(draft,{notes:recipe.notes||[],missing_info:recipe.missing_info||[]});
+      const reviewNotes=[...(recipe.notes||[])];
+      if(data.video_retrieved) reviewNotes.unshift("Gemini received a video file for analysis.");
+      if(data.uploaded_video) reviewNotes.unshift("Your uploaded video was analysed by Gemini.");
+      if(data.message) reviewNotes.unshift(data.message);
+      openModal(draft,{notes:reviewNotes,missing_info:recipe.missing_info||[]});
     } catch(err) {
       console.error("TikTok recipe import failed:",err);
       setStatus("importStatus",err.message||"Recipe analysis failed. Please try again.","error");
