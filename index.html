@@ -359,7 +359,7 @@
         protein:recipe.protein||"",
         cuisine:recipe.cuisine||"",
         meal_type:recipe.meal_type||"",
-        image_url:recipe.image_url||data.thumbnail_url||"",
+        image_url:recipe.image_url||data.image_url||data.thumbnail_url||"",
         tiktok_url:tiktokUrl,
         ingredients:Array.isArray(recipe.ingredients)?recipe.ingredients:[],
         instructions:Array.isArray(recipe.instructions)?recipe.instructions:[]
