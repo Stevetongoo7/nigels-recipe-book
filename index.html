@@ -261,7 +261,7 @@
   }
   function closeViewer() { show("viewModal", false); $("viewBody").innerHTML = ""; $("viewDetails").innerHTML = ""; show("viewDetails", false); viewing = null; }
   function openModal(r=null, review=null) {
-    $("recipeForm").reset(); lastThumbnailLookupUrl=""; $("recipeId").value=r?.id||"";
+    $("recipeForm").reset(); $("recipeId").value=r?.id||"";
     $("modalTitle").textContent=review ? "Review imported recipe" : (r?"Edit recipe":"Add recipe");
     ["title","category","protein","cuisine","mealType","imageUrl","tiktokUrl","ingredients","instructions"].forEach((id,i)=>{
       const key=["title","category","protein","cuisine","meal_type","image_url","tiktok_url","ingredients","instructions"][i];
@@ -278,38 +278,8 @@
     show("deleteRecipe", !!r?.id); setStatus("formStatus", review ? "Review and correct the extracted details, then press Save recipe." : ""); show("recipeModal",true);
   }
   function editRecipe(id) { const r=recipes.find(x=>x.id===id); if(r) openModal(r); }
-  let lastThumbnailLookupUrl = "";
-  async function fetchTikTokThumbnail(url, quiet=false) {
-    const cleanUrl=String(url||"").trim();
-    if(!/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(cleanUrl) || !session?.access_token) return "";
-    if(lastThumbnailLookupUrl===cleanUrl && $("imageUrl").value.trim()) return $("imageUrl").value.trim();
-    if(!quiet) setStatus("formStatus","Checking TikTok for a recipe picture…");
-    try {
-      const {data,error}=await supabase.functions.invoke("import-tiktok-recipe",{body:{tiktokUrl:cleanUrl,metadataOnly:true}});
-      if(error) {
-        let message=error.message||"TikTok thumbnail lookup failed.";
-        if(error.context && typeof error.context.json==="function") { try { const body=await error.context.json(); message=body.error||body.message||message; } catch(_){} }
-        throw new Error(message);
-      }
-      lastThumbnailLookupUrl=cleanUrl;
-      if(data?.thumbnail_url && !$("imageUrl").value.trim()) $("imageUrl").value=data.thumbnail_url;
-      if(data?.thumbnail_url) {
-        if(!quiet) setStatus("formStatus","TikTok dish picture found and added. Save the recipe when ready.","ok");
-        return data.thumbnail_url;
-      }
-      if(!quiet) setStatus("formStatus","TikTok did not provide a public picture for this link. The recipe can still be saved, but it will have no photo.","error");
-      return "";
-    } catch(err) {
-      if(!quiet) setStatus("formStatus","Could not retrieve a TikTok picture: "+(err.message||"Unknown error"),"error");
-      return "";
-    }
-  }
-
   async function saveRecipe(e) {
     e.preventDefault(); const id=$("recipeId").value;
-    if($("tiktokUrl").value.trim() && !$("imageUrl").value.trim()) {
-      await fetchTikTokThumbnail($("tiktokUrl").value.trim(), false);
-    }
     const row={title:$("title").value.trim(),category:$("category").value.trim(),protein:$("protein").value,cuisine:$("cuisine").value.trim(),meal_type:$("mealType").value,image_url:$("imageUrl").value.trim(),tiktok_url:$("tiktokUrl").value.trim(),ingredients:$("ingredients").value.split("\n").map(x=>x.trim()).filter(Boolean),instructions:$("instructions").value.split("\n").map(x=>x.trim()).filter(Boolean)};
     if(!row.title) return;
     setStatus("formStatus","Saving…");
@@ -359,7 +329,7 @@
         protein:recipe.protein||"",
         cuisine:recipe.cuisine||"",
         meal_type:recipe.meal_type||"",
-        image_url:recipe.image_url||data.image_url||data.thumbnail_url||"",
+        image_url:recipe.image_url||data.thumbnail_url||"",
         tiktok_url:tiktokUrl,
         ingredients:Array.isArray(recipe.ingredients)?recipe.ingredients:[],
         instructions:Array.isArray(recipe.instructions)?recipe.instructions:[]
@@ -391,9 +361,6 @@
   $("viewModal").addEventListener("click",e=>{if(e.target===$("viewModal"))closeViewer();});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("viewModal").classList.contains("hidden"))closeViewer();});
   $("recipeForm").onsubmit=saveRecipe;
-  $("tiktokUrl").addEventListener("blur",()=>{
-    if($("tiktokUrl").value.trim() && !$("imageUrl").value.trim()) fetchTikTokThumbnail($("tiktokUrl").value.trim(),false);
-  });
   $("deleteRecipe").onclick=async()=>{
     const id=$("recipeId").value; if(!id) return;
     if(!confirm("Delete this recipe for everyone in the family? This can't be undone.")) return;
