@@ -278,7 +278,7 @@
     try {
       if (imageInput) {
         setStatus("formStatus", "Uploading dish photo to recipe-images…");
-        const { data: uploadData, error: uploadError } = await supabase.functions.invoke("upload-recipe-image", {
+        const { data: uploadData, error: uploadError } = await supabase.functions.invoke("import-tiktok-recipe", {
           body: { imageUrl: imageInput }
         });
         if (uploadError) {
